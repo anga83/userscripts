@@ -1,12 +1,13 @@
 // ==UserScript==
 // @name         Markdown Viewer
 // @namespace    http://tampermonkey.net/
-// @version      3.4.0
+// @version      3.6.5
 // @description  Automatically renders .md files in a clean, readable layout directly in your browser.
 // @description:en Automatically renders .md files in a clean, readable layout directly in your browser.
 // @description:de Rendert .md-Dateien automatisch in einem klaren, gut lesbaren Layout direkt im Browser.
 // @author       https://github.com/anga83
 // @updateURL    https://github.com/anga83/userscripts/raw/refs/heads/main/Markdown_Viewer.user.js
+// @downloadURL  https://github.com/anga83/userscripts/raw/refs/heads/main/Markdown_Viewer.user.js
 // @match        *://*/*.md
 // @match        *://*/*.markdown
 // @include      file://*/*.md
@@ -24,6 +25,8 @@
 
     const FONT_STYLE_KEY = 'markdownViewer_fontStyle';
     const THEME_KEY = 'markdownViewer_theme';
+    const PALETTE_KEY = 'markdownViewer_palette';
+    const CUSTOM_COLORS_KEY = 'markdownViewer_customColors';
     const DOMAIN_BLACKLIST_KEY = 'markdownViewer_excludedDomains';
 
     const STYLE_ELEMENT_ID_FONT = 'userscript-markdown-font-style';
@@ -31,14 +34,24 @@
     const STYLE_ELEMENT_ID_BASE = 'userscript-markdown-base-style';
     const THEME_TOGGLE_INPUT_ID = 'userscript-markdown-theme-toggle';
     const THEME_TOGGLE_MODE_LABEL_ID = 'userscript-markdown-theme-toggle-mode';
+    const PALETTES = ['default', 'latte', 'frappe', 'macchiato', 'mocha', 'custom'];
+
+    const CATPPUCCIN_COLOR_NAMES = [
+        'Rosewater', 'Flamingo', 'Pink', 'Mauve', 'Red', 'Maroon', 'Peach', 'Yellow',
+        'Green', 'Teal', 'Sky', 'Sapphire', 'Blue', 'Lavender', 'Text', 'Base', 'Mantle', 'Crust'
+    ];
+    const CATPPUCCIN_COLORS = {
+        Latte: 'dc8a78 dd7878 ea76cb 8839ef d20f39 e64553 fe640b df8e1d 40a02b 179299 04a5e5 209fb5 1e66f5 7287fd 4c4f69 eff1f5 e6e9ef dce0e8',
+        Frappé: 'f2d5cf eebebe f4b8e4 ca9ee6 e78284 ea999c ef9f76 e5c890 a6d189 81c8be 99d1db 85c1dc 8caaee babbf1 c6d0f5 303446 292c3c 232634',
+        Macchiato: 'f4dbd6 f0c6c6 f5bde6 c6a0f6 ed8796 ee99a0 f5a97f eed49f a6da95 8bd5ca 91d7e3 7dc4e4 8aadf4 b7bdf8 cad3f5 24273a 1e2030 181926',
+        Mocha: 'f5e0dc f2cdcd f5c2e7 cba6f7 f38ba8 eba0ac fab387 f9e2af a6e3a1 94e2d5 89dceb 74c7ec 89b4fa b4befe cdd6f4 1e1e2e 181825 11111b'
+    };
 
     const FONT_SETTINGS = {
         serif: '"Iowan Old Style", "Palatino Linotype", "Book Antiqua", "Source Serif 4", Georgia, "Times New Roman", serif',
-        'sans-serif': '"Aptos", "Segoe UI", "SF Pro Text", "Helvetica Neue", Ubuntu, Arial, sans-serif'
+        'sans-serif': '"SF Pro Text", -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Aptos, Ubuntu, Arial, sans-serif'
     };
 
-    const PLAY_BUTTON_LABEL = '➡️ Play it right now in your browser';
-    const PLAY_BUTTON_PATTERN = /play it right now in your browser/i;
 
     let systemThemeQuery = null;
     let systemThemeHandler = null;
@@ -85,6 +98,95 @@
         return 'system';
     }
 
+    function getStoredPalette() {
+        const palette = GM_getValue(PALETTE_KEY, 'default');
+        return PALETTES.includes(palette) ? palette : 'default';
+    }
+
+    function applyPalette(palette) {
+        const selected = PALETTES.includes(palette) ? palette : getStoredPalette();
+        document.documentElement.setAttribute('data-md-palette', selected);
+        applyCustomColors();
+        document.querySelectorAll('.palette-button').forEach((button) => {
+            const active = button.dataset.palette === selected;
+            button.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+    }
+
+    function parseCustomColor(value) {
+        const input = value.trim();
+        const hex = input.match(/^#?([a-f0-9]{3}|[a-f0-9]{6})$/i);
+        if (hex) {
+            const digits = hex[1].toLowerCase();
+            return '#' + (digits.length === 3 ? digits.replace(/./g, '$&$&') : digits);
+        }
+
+        const channels = input.replace(/^rgb\(\s*(.*?)\s*\)$/i, '$1')
+            .match(/^(\d{1,3})(?:\s*,\s*|\s+)(\d{1,3})(?:\s*,\s*|\s+)(\d{1,3})$/);
+        if (!channels || channels.slice(1).some(channel => Number(channel) > 255)) {
+            return null;
+        }
+        return '#' + channels.slice(1).map(channel => Number(channel).toString(16).padStart(2, '0')).join('');
+    }
+
+    function getCustomColors(theme) {
+        const stored = GM_getValue(CUSTOM_COLORS_KEY, {})?.[theme];
+        return {
+            background: parseCustomColor(String(stored?.background ?? '')) ?? (theme === 'dark' ? '#1e1e2e' : '#eff1f5'),
+            accent: parseCustomColor(String(stored?.accent ?? '')) ?? (theme === 'dark' ? '#cba6f7' : '#1e66f5')
+        };
+    }
+
+    function applyCustomColors() {
+        const root = document.documentElement;
+        const { background, accent } = getCustomColors(root.dataset.mdTheme);
+        const rgb = color => color.slice(1).match(/../g).map(channel => parseInt(channel, 16));
+        const luminance = channels => channels.reduce((sum, channel, index) => {
+            const srgb = channel / 255;
+            const linear = srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+            return sum + linear * [0.2126, 0.7152, 0.0722][index];
+        }, 0);
+
+        const backgroundLuminance = luminance(rgb(background));
+        const ink = backgroundLuminance >= 0.179 ? '#000000' : '#ffffff';
+        const inkChannel = ink === '#000000' ? 0 : 255;
+        const accentChannels = rgb(accent);
+        let readableAccent = accent;
+        for (let amount = 0; amount <= 100; amount += 5) {
+            const channels = accentChannels.map(channel => Math.round(channel + (inkChannel - channel) * amount / 100));
+            const candidateLuminance = luminance(channels);
+            const contrast = (Math.max(candidateLuminance, backgroundLuminance) + 0.05)
+                / (Math.min(candidateLuminance, backgroundLuminance) + 0.05);
+            if (contrast >= 4.5) {
+                readableAccent = 'rgb(' + channels.join(', ') + ')';
+                break;
+            }
+        }
+
+        addStyleElement(STYLE_ELEMENT_ID_THEME, `
+            :root { --md-custom-swatch: ${GM_getValue(PALETTE_KEY, 'default') === 'custom' ? accent : 'conic-gradient(#f33, #ff3, #3f3, #3ff, #33f, #f3f, #f33)'}; }
+            :root[data-md-palette="custom"] {
+                --md-bg: color-mix(in srgb, ${background} 96%, ${ink});
+                --md-surface: ${background};
+                --md-text: ${ink};
+                --md-muted: ${ink};
+                --md-border: color-mix(in srgb, ${background} 72%, ${ink});
+                --md-inline-code-bg: color-mix(in srgb, ${background} 96%, ${ink});
+                --md-inline-code-border: var(--md-border);
+                --md-code-bg: var(--md-inline-code-bg);
+                --md-code-border: var(--md-border);
+                --md-link: ${readableAccent};
+                --md-link-hover: ${ink};
+                --md-heading: ${readableAccent};
+                --md-heading-hover: ${ink};
+                --md-quote-border: ${accent};
+                --md-quote-text: ${ink};
+                --md-toggle-track: var(--md-border);
+                --md-toggle-track-active: ${readableAccent};
+            }
+        `);
+    }
+
     function getExcludedDomains() {
         const domains = GM_getValue(DOMAIN_BLACKLIST_KEY, []);
         return Array.isArray(domains) ? domains.filter(domain => typeof domain === 'string') : [];
@@ -117,7 +219,7 @@
     function applyThemeStyle(themeOverride) {
         const resolvedTheme = themeOverride || resolveTheme();
         document.documentElement.setAttribute('data-md-theme', resolvedTheme);
-        addStyleElement(STYLE_ELEMENT_ID_THEME, '');
+        applyCustomColors();
         syncThemeToggleUI(resolvedTheme);
     }
 
@@ -275,6 +377,84 @@
                 --md-toggle-thumb: #f4f4f1;
             }
 
+            :root[data-md-palette="default"] { --md-heading: var(--md-text); }
+            :root[data-md-theme="light"][data-md-palette="default"] { --md-bg:#f2f4f7; --md-surface:#fff; --md-text:#000; --md-heading:#000; }
+            :root[data-md-theme="dark"][data-md-palette="default"] { --md-text:#fff; --md-heading:#fff; }
+            /* Latte is Catppuccin's light flavor. The other light variants use
+               their flavor's accent hue on a light reading surface. */
+            :root[data-md-theme="light"][data-md-palette="latte"] {
+                --md-bg: #e4f2f8;
+                --md-surface: #f5fbfe;
+                --md-text: #4c4f69;
+                --md-muted: #5c5f77;
+                --md-border: #c3e1ef;
+                --md-inline-code-bg: #e4f2f8;
+                --md-inline-code-border: #c3e1ef;
+                --md-code-bg: #e4f2f8;
+                --md-code-border: #c3e1ef;
+                --md-link: var(--md-heading);
+                --md-link-hover: var(--md-heading-hover);
+                --md-quote-border: #04a5e5;
+                --md-quote-text: var(--md-muted);
+                --md-heading: #066a94;
+                --md-heading-hover: #054f70;
+            }
+            :root[data-md-theme="dark"][data-md-palette="latte"] { --md-bg:#30303b; --md-surface:#242430; --md-text:#dce0e8; --md-muted:#a6adc8; --md-border:#494957; --md-link:#b4befe; --md-link-hover:#cdd6f4; --md-quote-border:#cba6f7; --md-heading:#cba6f7; }
+            :root[data-md-theme="light"][data-md-palette="frappe"] {
+                --md-bg: #f7e8e9;
+                --md-surface: #fff8f8;
+                --md-text: #4c4f69;
+                --md-muted: #5c5f77;
+                --md-border: #ebcdd0;
+                --md-inline-code-bg: #f7e8e9;
+                --md-inline-code-border: #ebcdd0;
+                --md-code-bg: #f7e8e9;
+                --md-code-border: #ebcdd0;
+                --md-link: var(--md-heading);
+                --md-link-hover: var(--md-heading-hover);
+                --md-quote-border: #e78284;
+                --md-quote-text: var(--md-muted);
+                --md-heading: #a13f49;
+                --md-heading-hover: #7b2e37;
+            }
+            :root[data-md-theme="dark"][data-md-palette="frappe"] { --md-bg:#303446; --md-surface:#292c3c; --md-text:#c6d0f5; --md-muted:#a5adce; --md-border:#51576d; --md-link:#8caaee; --md-quote-border:#ca9ee6; --md-heading:#ca9ee6; }
+            :root[data-md-theme="light"][data-md-palette="macchiato"] {
+                --md-bg: #e7eefb;
+                --md-surface: #f6f9ff;
+                --md-text: #4c4f69;
+                --md-muted: #5c5f77;
+                --md-border: #ccd9f3;
+                --md-inline-code-bg: #e7eefb;
+                --md-inline-code-border: #ccd9f3;
+                --md-code-bg: #e7eefb;
+                --md-code-border: #ccd9f3;
+                --md-link: var(--md-heading);
+                --md-link-hover: var(--md-heading-hover);
+                --md-quote-border: #8aadf4;
+                --md-quote-text: var(--md-muted);
+                --md-heading: #335da9;
+                --md-heading-hover: #25477f;
+            }
+            :root[data-md-theme="dark"][data-md-palette="macchiato"] { --md-bg:#24273a; --md-surface:#1e2030; --md-text:#cad3f5; --md-muted:#a5adcb; --md-border:#494d64; --md-link:#8aadf4; --md-quote-border:#c6a0f6; --md-heading:#c6a0f6; }
+            :root[data-md-theme="light"][data-md-palette="mocha"] {
+                --md-bg: #e1f3ef;
+                --md-surface: #f4fbf9;
+                --md-text: #4c4f69;
+                --md-muted: #5c5f77;
+                --md-border: #c5e5dd;
+                --md-inline-code-bg: #e1f3ef;
+                --md-inline-code-border: #c5e5dd;
+                --md-code-bg: #e1f3ef;
+                --md-code-border: #c5e5dd;
+                --md-link: var(--md-heading);
+                --md-link-hover: var(--md-heading-hover);
+                --md-quote-border: #94e2d5;
+                --md-quote-text: var(--md-muted);
+                --md-heading: #276b62;
+                --md-heading-hover: #1d5049;
+            }
+            :root[data-md-theme="dark"][data-md-palette="mocha"] { --md-bg:#1e1e2e; --md-surface:#181825; --md-text:#cdd6f4; --md-muted:#a6adc8; --md-border:#45475a; --md-link:#89b4fa; --md-quote-border:#cba6f7; --md-heading:#cba6f7; }
+
             html, body { margin: 0; min-height: 100%; }
             body {
                 background: var(--md-bg);
@@ -294,6 +474,7 @@
                 display: flex;
                 justify-content: flex-end;
                 align-items: center;
+                gap: 14px;
                 margin: 0 0 12px;
                 min-height: 28px;
             }
@@ -311,6 +492,97 @@
             }
             .markdown-body > *:first-child { margin-top: 0; }
             .markdown-body > *:last-child { margin-bottom: 0; }
+            .palette-picker { display: inline-flex; align-items: center; gap: 7px; }
+            .palette-button { width: 17px; height: 17px; padding: 0; border: 1px solid rgba(127,127,127,.45); border-radius: 50%; cursor: pointer; }
+            .palette-button[aria-pressed="true"] { outline: 2px solid var(--md-muted); outline-offset: 2px; }
+            .palette-button:focus-visible { outline: 2px solid var(--md-link); outline-offset: 3px; }
+            .palette-default { background: #888; }
+            .palette-latte { background: #8839ef; }
+            :root[data-md-theme="light"] .palette-latte { background: #04a5e5; }
+            .palette-frappe { background: #ca9ee6; }
+            :root[data-md-theme="light"] .palette-frappe { background: #e78284; }
+            .palette-macchiato { background: #c6a0f6; }
+            :root[data-md-theme="light"] .palette-macchiato { background: #8aadf4; }
+            .palette-mocha { background: #cba6f7; }
+            :root[data-md-theme="light"] .palette-mocha { background: #94e2d5; }
+            .palette-custom {
+                background: var(--md-custom-swatch);
+                color: #141414;
+                font: 700 13px/1 system-ui, sans-serif;
+            }
+            .palette-dialog, .viewer-toc-panel {
+                box-sizing: border-box;
+                color: var(--md-text);
+                background: var(--md-surface);
+                border: 1px solid var(--md-border);
+                border-radius: 6px;
+                font: 14px/1.5 system-ui, sans-serif;
+                overflow: auto;
+            }
+            .palette-dialog { width: min(390px, calc(100% - 32px)); padding: 20px; }
+            .palette-dialog::backdrop { background: rgb(0 0 0 / 35%); }
+            .palette-dialog h2 { margin: 0 0 12px; font-size: 17px; }
+            .palette-field { display: grid; gap: 5px; margin-bottom: 14px; }
+            .palette-field input, .palette-field select {
+                box-sizing: border-box;
+                width: 100%;
+                padding: 6px 8px;
+                color: inherit;
+                background: var(--md-surface);
+                border: 1px solid var(--md-border);
+                border-radius: 4px;
+                font: inherit;
+            }
+            .palette-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+            .palette-dialog-actions button, .viewer-toc summary {
+                color: var(--md-text);
+                background: var(--md-surface);
+                border: 1px solid var(--md-border);
+                border-radius: 4px;
+                padding: 5px 10px;
+                font: inherit;
+                cursor: pointer;
+            }
+            .viewer-toc {
+                position: fixed;
+                inset-inline-start: 14px;
+                bottom: 14px;
+                z-index: 1;
+                font: 14px/1.5 system-ui, sans-serif;
+            }
+            .viewer-toc summary {
+                display: grid;
+                place-items: center;
+                width: 32px;
+                height: 32px;
+                padding: 0;
+                font-size: 20px;
+            }
+            .viewer-toc summary::-webkit-details-marker { display: none; }
+            .viewer-toc summary svg { width: 18px; height: 18px; fill: currentColor; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
+            .viewer-toc-panel { inset-inline-end: auto; inset-inline-start: 0; }
+            .viewer-toc-panel {
+                position: absolute;
+                inset-inline-end: 0;
+                bottom: calc(100% + 6px);
+                width: min(320px, calc(100vw - 28px));
+                max-height: min(60vh, calc(100vh - 60px));
+                padding: 12px;
+            }
+            .viewer-toc-panel ul { margin: 0; padding-inline-start: 1em; list-style: none; }
+            .viewer-toc-panel > ul { padding-inline-start: 0; }
+            .viewer-toc-panel a {
+                display: block;
+                padding: 3px 4px;
+                color: inherit;
+                overflow-wrap: anywhere;
+                text-decoration: none;
+            }
+            .viewer-toc-panel a:is(:hover, :focus-visible) { text-decoration: underline; }
+            :root[data-md-palette="custom"] .markdown-body h6 { color: var(--md-heading); }
+            :root[data-md-palette="custom"] .markdown-body h6 a.heading-anchor:is(:hover, :focus-visible) {
+                color: var(--md-heading-hover);
+            }
             .theme-toggle {
                 display: inline-flex;
                 align-items: center;
@@ -338,7 +610,7 @@
             .markdown-body p { margin: 1.1em 0; }
             .markdown-body h1, .markdown-body h2, .markdown-body h3,
             .markdown-body h4, .markdown-body h5, .markdown-body h6 {
-                position: relative; line-height: 1.3; color: var(--md-text);
+                position: relative; line-height: 1.3; color: var(--md-heading, var(--md-text));
                 scroll-margin-top: 20px; margin: 1.8em 0 .65em;
             }
             .markdown-body h1 { font-size: 2em; letter-spacing: -.025em; }
@@ -347,9 +619,19 @@
             .markdown-body h4 { font-size: 1.08em; }
             .markdown-body h5 { font-size: 1em; }
             .markdown-body h6 { font-size: .94em; color: var(--md-muted); }
+            :root[data-md-theme="light"][data-md-palette]:not([data-md-palette="default"]) .markdown-body h6 {
+                color: var(--md-heading);
+            }
+            :root[data-md-theme="light"][data-md-palette]:not([data-md-palette="default"]) .markdown-body h6 a.heading-anchor:is(:hover, :focus-visible) {
+                color: var(--md-heading-hover);
+            }
             .markdown-body h1 + h2, .markdown-body h2 + h3, .markdown-body h3 + h4 { margin-top: 1.2em; }
-            .heading-anchor { color: inherit; text-decoration: none !important; transition: color .12s ease; }
-            .markdown-body .heading-anchor:hover, .markdown-body .heading-anchor:focus-visible { color: var(--md-muted); }
+            .markdown-body a.heading-anchor { color: inherit; text-decoration: none !important; transition: color .12s ease; }
+            .markdown-body h1 a.heading-anchor:hover, .markdown-body h1 a.heading-anchor:focus-visible,
+            .markdown-body h2 a.heading-anchor:hover, .markdown-body h2 a.heading-anchor:focus-visible,
+            .markdown-body h3 a.heading-anchor:hover, .markdown-body h3 a.heading-anchor:focus-visible,
+            .markdown-body h4 a.heading-anchor:hover, .markdown-body h4 a.heading-anchor:focus-visible,
+            .markdown-body h5 a.heading-anchor:hover, .markdown-body h5 a.heading-anchor:focus-visible { color: var(--md-heading-hover, var(--md-muted)); }
             .markdown-body a { color: var(--md-link); text-decoration: underline; text-decoration-thickness: .06em; text-underline-offset: .15em; }
             .markdown-body a:hover { color: var(--md-link-hover); }
             .markdown-body img { display: block; max-width: 100%; height: auto; margin: 1.5em auto; }
@@ -375,8 +657,6 @@
             .yaml-preface-list { display: flex; flex-wrap: wrap; gap: .35em; margin: 0; padding: 0; list-style: none; }
             .yaml-preface-list li { margin: 0; padding: .08em .4em; border: 1px solid var(--md-border); border-radius: 3px; font-size: .88em; }
             .yaml-preface-value code { background: var(--md-inline-code-bg); border: 1px solid var(--md-inline-code-border); border-radius: 3px; padding: .1em .3em; font-size: .88em; }
-            .custom-play-button { display: inline-flex; align-items: center; margin: .6em 0; padding: .45em .75em; border: 1px solid var(--md-border); border-radius: 4px; background: var(--md-inline-code-bg); color: var(--md-text) !important; font: 500 .9em system-ui, sans-serif; text-decoration: none !important; }
-            .custom-play-button:hover, .custom-play-button:focus-visible { border-color: var(--md-muted); }
             @media (max-width: 640px) {
                 .markdown-shell { padding: 12px 0 28px; }
                 .viewer-stage { width: 100%; }
@@ -570,11 +850,6 @@
                 text = args[2] || '';
             }
 
-            if (PLAY_BUTTON_PATTERN.test(stripHtml(text).trim())) {
-                const safeHref = escapeAttribute(href);
-                const safeTitle = title ? ` title="${escapeAttribute(title)}"` : '';
-                return `<a href="${safeHref}"${safeTitle} class="custom-play-button" target="_blank" rel="noopener noreferrer">${PLAY_BUTTON_LABEL}</a>`;
-            }
 
             return defaultLinkRenderer(...args);
         };
@@ -592,6 +867,167 @@
             gfm: true,
             breaks: false
         });
+    }
+
+    function createPalettePicker() {
+        const picker = document.createElement('div');
+        picker.className = 'palette-picker';
+        picker.setAttribute('role', 'group');
+        picker.setAttribute('aria-label', 'Farbpalette');
+        const names = { default: 'Schwarz/Weiß', latte: 'Latte', frappe: 'Frappé', macchiato: 'Macchiato', mocha: 'Mocha' };
+        PALETTES.forEach((palette) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = `palette-button palette-${palette}`;
+            button.dataset.palette = palette;
+            button.setAttribute('aria-pressed', String(palette === getStoredPalette()));
+            if (palette === 'custom') {
+                button.title = 'Eigene Palette bearbeiten';
+                button.setAttribute('aria-label', button.title);
+                button.setAttribute('aria-haspopup', 'dialog');
+                button.addEventListener('click', showCustomPaletteDialog);
+            } else {
+                button.title = palette === 'default' ? names.default : `Catppuccin ${names[palette]}`;
+                button.setAttribute('aria-label', button.title);
+                button.addEventListener('click', () => {
+                    GM_setValue(PALETTE_KEY, palette);
+                    applyPalette(palette);
+                });
+            }
+            picker.appendChild(button);
+        });
+        return picker;
+    }
+
+    function showCustomPaletteDialog() {
+        const theme = resolveTheme();
+        const colors = getCustomColors(theme);
+        const dialog = document.createElement('dialog');
+        dialog.className = 'palette-dialog';
+        dialog.setAttribute('aria-label', 'Eigene Farbpalette');
+        dialog.innerHTML = `
+            <form>
+                <h2>Eigene Palette · ${theme === 'dark' ? 'Dark' : 'Light'}</h2>
+                <div class="palette-dialog-actions">
+                    <button type="button">Abbrechen</button>
+                    <button type="submit">Speichern</button>
+                </div>
+            </form>`;
+        const form = dialog.querySelector('form');
+        const actions = form.querySelector('.palette-dialog-actions');
+        const fields = {};
+
+        for (const [key, name] of [['background', 'Hintergrundfarbe'], ['accent', 'Akzentfarbe']]) {
+            const field = document.createElement('div');
+            field.className = 'palette-field';
+            const label = document.createElement('label');
+            label.textContent = name;
+            const input = document.createElement('input');
+            input.value = colors[key];
+            input.placeholder = '#1e66f5 oder rgb(30, 102, 245)';
+            input.setAttribute('aria-label', name + ' als Hex oder RGB');
+            input.required = true;
+            label.appendChild(input);
+            field.appendChild(label);
+
+            const presets = document.createElement('select');
+            presets.setAttribute('aria-label', 'Catppuccin-Vorgabe für ' + name);
+            presets.add(new Option('Catppuccin-Farbe auswählen', ''));
+            for (const [flavor, values] of Object.entries(CATPPUCCIN_COLORS)) {
+                const group = document.createElement('optgroup');
+                group.label = flavor;
+                values.split(' ').forEach((value, index) => {
+                    group.appendChild(new Option(CATPPUCCIN_COLOR_NAMES[index] + ' · #' + value, '#' + value));
+                });
+                presets.appendChild(group);
+            }
+            presets.addEventListener('change', () => {
+                if (presets.value) {
+                    input.value = presets.value;
+                    input.setCustomValidity('');
+                }
+            });
+            input.addEventListener('input', () => {
+                presets.value = '';
+                input.setCustomValidity('');
+            });
+            field.appendChild(presets);
+            form.insertBefore(field, actions);
+            fields[key] = input;
+        }
+
+        actions.querySelector('button').addEventListener('click', () => dialog.close());
+        dialog.addEventListener('close', () => dialog.remove(), { once: true });
+        form.addEventListener('submit', event => {
+            event.preventDefault();
+            const updated = {};
+            for (const [key, input] of Object.entries(fields)) {
+                const parsed = parseCustomColor(input.value);
+                if (!parsed) {
+                    input.setCustomValidity('Bitte Hex oder RGB mit Farbkanälen von 0 bis 255 eingeben.');
+                    input.reportValidity();
+                    return;
+                }
+                updated[key] = parsed;
+            }
+            GM_setValue(CUSTOM_COLORS_KEY, { ...GM_getValue(CUSTOM_COLORS_KEY, {}), [theme]: updated });
+            GM_setValue(PALETTE_KEY, 'custom');
+            applyPalette('custom');
+            dialog.close();
+        });
+        document.body.appendChild(dialog);
+        dialog.showModal();
+    }
+
+    function createContentsNavigation(headings) {
+        const disclosure = document.createElement('details');
+        disclosure.className = 'viewer-toc';
+        const toggle = document.createElement('summary');
+        toggle.title = 'Inhaltsverzeichnis';
+        toggle.setAttribute('aria-label', toggle.title);
+        toggle.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/><path d="M9 6h11M9 12h11M9 18h11"/></svg>';
+        const navigation = document.createElement('nav');
+        navigation.className = 'viewer-toc-panel';
+        navigation.setAttribute('aria-label', toggle.title);
+        const root = document.createElement('ul');
+        navigation.appendChild(root);
+        disclosure.append(toggle, navigation);
+
+        const parents = [];
+        for (const heading of headings) {
+            const level = Number(heading.tagName.slice(1));
+            while (parents.length && parents[parents.length - 1].level >= level) {
+                parents.pop();
+            }
+            const parent = parents[parents.length - 1];
+            if (parent && !parent.children) {
+                parent.children = document.createElement('ul');
+                parent.item.appendChild(parent.children);
+            }
+
+            const item = document.createElement('li');
+            const link = document.createElement('a');
+            link.href = '#' + encodeURIComponent(heading.id);
+            link.textContent = heading.textContent.trim() || 'Abschnitt ohne Titel';
+            heading.tabIndex = -1;
+            link.addEventListener('click', event => {
+                if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+                    disclosure.open = false;
+                    heading.focus({ preventScroll: true });
+                }
+            });
+            item.appendChild(link);
+            (parent?.children ?? root).appendChild(item);
+            parents.push({ level, item, children: null });
+        }
+
+        disclosure.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && disclosure.open) {
+                disclosure.open = false;
+                toggle.focus();
+            }
+        });
+        return disclosure;
     }
 
     function createThemeToggleControl() {
@@ -840,6 +1276,7 @@
     function initializeViewer() {
         applyBaseStyles();
         applyThemeStyle();
+        applyPalette(getStoredPalette());
         applyFontStyle();
         syncSystemThemeListener();
 
@@ -860,6 +1297,7 @@
 
             const viewerToolbar = document.createElement('div');
             viewerToolbar.className = 'viewer-toolbar';
+            viewerToolbar.appendChild(createPalettePicker());
             viewerToolbar.appendChild(createThemeToggleControl());
             viewerStage.appendChild(viewerToolbar);
 
@@ -880,6 +1318,10 @@
 
             viewerStage.appendChild(markdownBody);
             shell.appendChild(viewerStage);
+            const headings = markdownBody.querySelectorAll('h1, h2, h3, h4, h5, h6');
+            if (headings.length) {
+                shell.appendChild(createContentsNavigation(headings));
+            }
             document.body.replaceChildren(shell);
         } catch (error) {
             console.error('Markdown Viewer: Fehler beim Rendern von Markdown.', error);
