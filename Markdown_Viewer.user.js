@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Markdown Viewer
 // @namespace    http://tampermonkey.net/
-// @version      3.6.6
+// @version      3.6.7
 // @description  Automatically renders .md files in a clean, readable layout directly in your browser.
 // @description:en Automatically renders .md files in a clean, readable layout directly in your browser.
 // @description:de Rendert .md-Dateien automatisch in einem klaren, gut lesbaren Layout direkt im Browser.
@@ -129,6 +129,14 @@
         return '#' + channels.slice(1).map(channel => Number(channel).toString(16).padStart(2, '0')).join('');
     }
 
+    function getStoredCustomColors() {
+        const stored = GM_getValue(CUSTOM_COLORS_KEY, {});
+        return ['light', 'dark'].some(theme => {
+            const colors = stored?.[theme];
+            return parseCustomColor(String(colors?.background ?? '')) && parseCustomColor(String(colors?.accent ?? ''));
+        });
+    }
+
     function getCustomColors(theme) {
         const stored = GM_getValue(CUSTOM_COLORS_KEY, {})?.[theme];
         return {
@@ -164,7 +172,7 @@
         }
 
         addStyleElement(STYLE_ELEMENT_ID_THEME, `
-            :root { --md-custom-swatch: ${GM_getValue(PALETTE_KEY, 'default') === 'custom' ? accent : 'conic-gradient(#f33, #ff3, #3f3, #3ff, #33f, #f3f, #f33)'}; }
+            :root { --md-custom-swatch: ${getStoredCustomColors() ? accent : 'conic-gradient(#f33, #ff3, #3f3, #3ff, #33f, #f3f, #f33)'}; }
             :root[data-md-palette="custom"] {
                 --md-bg: color-mix(in srgb, ${background} 96%, ${ink});
                 --md-surface: ${background};
