@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Markdown Viewer
 // @namespace    http://tampermonkey.net/
-// @version      3.6.7
+// @version      3.6.9
 // @description  Automatically renders .md files in a clean, readable layout directly in your browser.
 // @description:en Automatically renders .md files in a clean, readable layout directly in your browser.
 // @description:de Rendert .md-Dateien automatisch in einem klaren, gut lesbaren Layout direkt im Browser.
@@ -645,6 +645,8 @@
             .markdown-body img { display: block; max-width: 100%; height: auto; margin: 1.5em auto; }
             .markdown-body hr { border: 0; border-top: 1px solid var(--md-border); margin: 2em 0; }
             .markdown-body blockquote { margin: 1.25em 0; padding: .05em 1em; border-left: 2px solid var(--md-quote-border); color: var(--md-quote-text); }
+            .markdown-body blockquote > .markdown-alert-title { color: var(--md-quote-border); font-weight: 600; }
+            .markdown-body .markdown-alert-icon { width: 1em; height: 1em; vertical-align: -.16em; stroke: currentColor; fill: none; }
             .markdown-body ul, .markdown-body ol { padding-left: 1.55em; }
             .markdown-body li + li { margin-top: .25em; }
             .markdown-body code, .markdown-body kbd, .markdown-body samp, .markdown-body pre { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
@@ -839,6 +841,35 @@
     function createMarkedRenderer() {
         const renderer = new marked.Renderer();
         const defaultLinkRenderer = renderer.link.bind(renderer);
+        const defaultBlockquoteRenderer = renderer.blockquote.bind(renderer);
+
+        renderer.blockquote = function (token) {
+            const [paragraph, ...rest] = token.tokens;
+            const marker = /^[ \t]*\[!IMPORTANT\][ \t]*(?:\n|$)/i;
+            if (paragraph?.type !== 'paragraph' || !marker.test(paragraph.text)) {
+                return defaultBlockquoteRenderer(token);
+            }
+
+            const [first, ...body] = paragraph.tokens;
+            const remainder = first.raw.replace(marker, '');
+            if (remainder) {
+                body.unshift({ ...first, raw: remainder, text: remainder });
+            } else if (body[0]?.type === 'br') {
+                body.shift();
+            }
+
+            const title = '<p class="markdown-alert-title">' +
+                '<svg class="markdown-alert-icon" aria-hidden="true" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+                '<path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/>' +
+                '<path d="M12 7v4"/><path d="M12 15h.01"/>' +
+                '</svg> Important</p>\n';
+            const tokens = [{ type: 'html', text: title }];
+            if (body.length) {
+                tokens.push({ ...paragraph, tokens: body });
+            }
+
+            return defaultBlockquoteRenderer({ ...token, tokens: tokens.concat(rest) });
+        };
 
         renderer.link = function (...args) {
             let href = '';
