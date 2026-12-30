@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Markdown Viewer
 // @namespace    http://tampermonkey.net/
-// @version      3.6.9
+// @version      3.7.0
 // @description  Automatically renders .md files in a clean, readable layout directly in your browser.
 // @description:en Automatically renders .md files in a clean, readable layout directly in your browser.
 // @description:de Rendert .md-Dateien automatisch in einem klaren, gut lesbaren Layout direkt im Browser.
@@ -677,6 +677,46 @@
                 .yaml-preface-grid { grid-template-columns: 1fr; }
                 .yaml-preface-key { border-top: 0; padding-bottom: 0; }
                 .yaml-preface-value { padding-top: .15em; }
+            }
+
+            @media print {
+                @page { size: A4 portrait; margin: 20mm; }
+
+                :root[data-md-theme] { color-scheme: light; }
+                html, body { min-height: 0; background: transparent; }
+
+                .viewer-toolbar, .viewer-toc, .palette-dialog, .palette-dialog::backdrop {
+                    display: none;
+                }
+
+                .markdown-shell { display: block; padding: 0; }
+                .viewer-stage { width: 100%; }
+                .markdown-body {
+                    --md-border: #b0b0b0;
+                    --md-inline-code-border: var(--md-border);
+                    --md-inline-code-bg: transparent;
+                    --md-code-bg: transparent;
+                    background: transparent;
+                    border: 0;
+                    padding: 0;
+                }
+                .markdown-body, .markdown-body :not(svg, svg *) { color: #000 !important; }
+                .markdown-body a.heading-anchor { transition: none; }
+                .markdown-body .markdown-alert-icon { stroke: var(--md-quote-border); }
+                .markdown-body :is(h1, h2, h3, h4, h5, h6) { break-after: avoid; }
+                .markdown-body p { orphans: 3; widows: 3; }
+
+                .table-wrapper, .markdown-body pre { overflow: visible; }
+                .markdown-body pre {
+                    border: 0;
+                    border-left: 2px solid var(--md-quote-border);
+                    border-radius: 0;
+                    white-space: pre-wrap;
+                    overflow-wrap: anywhere;
+                }
+                .markdown-body table { min-width: 0; table-layout: fixed; overflow-wrap: anywhere; }
+                .markdown-body :is(th, td) { padding-inline: .5em; }
+                .markdown-body img, .markdown-body tr { break-inside: avoid; }
             }
             `
         );
