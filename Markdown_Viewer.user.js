@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Markdown Viewer
 // @namespace    http://tampermonkey.net/
-// @version      3.6.5
+// @version      3.6.6
 // @description  Automatically renders .md files in a clean, readable layout directly in your browser.
 // @description:en Automatically renders .md files in a clean, readable layout directly in your browser.
 // @description:de Rendert .md-Dateien automatisch in einem klaren, gut lesbaren Layout direkt im Browser.
@@ -646,6 +646,8 @@
             .markdown-body kbd { border: 1px solid var(--md-inline-code-border); border-radius: 3px; padding: .1em .35em; font-size: .84em; }
             .table-wrapper { width: 100%; overflow: auto; margin: 1.2em 0; }
             .markdown-body table { border-collapse: collapse; min-width: max-content; width: 100%; font-size: .92em; }
+            .markdown-body table.has-images { min-width: 0; table-layout: fixed; }
+            .markdown-body table.has-images th, .markdown-body table.has-images td { overflow-wrap: anywhere; }
             .markdown-body th, .markdown-body td { border-bottom: 1px solid var(--md-border); padding: 9px 12px; text-align: left; vertical-align: top; }
             .markdown-body th { border-top: 1px solid var(--md-border); font-weight: 600; }
             .yaml-preface { margin: 0 0 1.6em; padding: 0 0 1.2em; border-bottom: 1px solid var(--md-border); color: var(--md-muted); }
@@ -815,6 +817,7 @@
 
     function wrapTables(container) {
         container.querySelectorAll('table').forEach((table) => {
+            if (table.querySelector('img')) table.classList.add('has-images');
             if (table.parentElement && table.parentElement.classList.contains('table-wrapper')) {
                 return;
             }
