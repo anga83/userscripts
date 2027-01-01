@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Markdown Viewer
 // @namespace    http://tampermonkey.net/
-// @version      3.7.0
+// @version      3.7.1
 // @description  Automatically renders .md files in a clean, readable layout directly in your browser.
 // @description:en Automatically renders .md files in a clean, readable layout directly in your browser.
 // @description:de Rendert .md-Dateien automatisch in einem klaren, gut lesbaren Layout direkt im Browser.
@@ -14,7 +14,7 @@
 // @include      file://*/*.markdown
 // @exclude      https://github.com/*
 // @exclude      http://github.com/*
-// @require      https://cdn.jsdelivr.net/npm/marked@18.4.1/lib/marked.umd.min.js
+// @require      https://cdn.jsdelivr.net/npm/marked@18.4.5/lib/marked.umd.min.js
 // @grant        GM_setValue
 // @grant        GM_getValue
 // @grant        GM_registerMenuCommand
@@ -391,15 +391,15 @@
             /* Latte is Catppuccin's light flavor. The other light variants use
                their flavor's accent hue on a light reading surface. */
             :root[data-md-theme="light"][data-md-palette="latte"] {
-                --md-bg: #e4f2f8;
-                --md-surface: #f5fbfe;
+                --md-bg: #eeeae3;
+                --md-surface: #fffdf9;
                 --md-text: #4c4f69;
                 --md-muted: #5c5f77;
-                --md-border: #c3e1ef;
-                --md-inline-code-bg: #e4f2f8;
-                --md-inline-code-border: #c3e1ef;
-                --md-code-bg: #e4f2f8;
-                --md-code-border: #c3e1ef;
+                --md-border: #dbd4c9;
+                --md-inline-code-bg: #eeeae3;
+                --md-inline-code-border: #dbd4c9;
+                --md-code-bg: #eeeae3;
+                --md-code-border: #dbd4c9;
                 --md-link: var(--md-heading);
                 --md-link-hover: var(--md-heading-hover);
                 --md-quote-border: #04a5e5;
@@ -427,21 +427,20 @@
             }
             :root[data-md-theme="dark"][data-md-palette="frappe"] { --md-bg:#303446; --md-surface:#292c3c; --md-text:#c6d0f5; --md-muted:#a5adce; --md-border:#51576d; --md-link:#8caaee; --md-quote-border:#ca9ee6; --md-heading:#ca9ee6; }
             :root[data-md-theme="light"][data-md-palette="macchiato"] {
-                --md-bg: #e7eefb;
-                --md-surface: #f6f9ff;
-                --md-text: #4c4f69;
-                --md-muted: #5c5f77;
-                --md-border: #ccd9f3;
-                --md-inline-code-bg: #e7eefb;
-                --md-inline-code-border: #ccd9f3;
-                --md-code-bg: #e7eefb;
-                --md-code-border: #ccd9f3;
-                --md-link: var(--md-heading);
-                --md-link-hover: var(--md-heading-hover);
-                --md-quote-border: #8aadf4;
-                --md-quote-text: var(--md-muted);
-                --md-heading: #335da9;
-                --md-heading-hover: #25477f;
+                --md-bg: #f1ece5;
+                --md-surface: #fffaf3;
+                --md-text: #242424;
+                --md-muted: #666666;
+                --md-border: #dcd3c8;
+                --md-inline-code-bg: var(--md-bg);
+                --md-inline-code-border: var(--md-border);
+                --md-code-bg: var(--md-bg);
+                --md-code-border: var(--md-border);
+                --md-link: #355b9e;
+                --md-link-hover: #25477f;
+                --md-quote-border: #7950a5;
+                --md-quote-text: #555555;
+                --md-heading: #7950a5;
             }
             :root[data-md-theme="dark"][data-md-palette="macchiato"] { --md-bg:#24273a; --md-surface:#1e2030; --md-text:#cad3f5; --md-muted:#a5adcb; --md-border:#494d64; --md-link:#8aadf4; --md-quote-border:#c6a0f6; --md-heading:#c6a0f6; }
             :root[data-md-theme="light"][data-md-palette="mocha"] {
